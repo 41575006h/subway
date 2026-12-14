@@ -1,0 +1,12 @@
+# 編譯產物
+subway.exe
+*.o
+*.obj
+
+# 個人存檔
+subway_save.json
+
+# 編輯器/系統
+.vscode/
+Thumbs.db
+desktop.ini
