@@ -27,6 +27,9 @@ void AudioPlayBGM(void);
 // 停止背景音樂
 void AudioStopBGM(void);
 
+// 每幀呼叫:維持 BGM 循環播放
+void AudioUpdateBGM(void);
+
 // 播放音效
 void AudioPlaySFX(SfxType type);
 

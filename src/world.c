@@ -18,7 +18,11 @@ typedef enum {
     PROP_WALL = 0,    // 側牆區段(兩側各一片)
     PROP_PILLAR,      // 支撐柱(單側)
     PROP_GANTRY,      // 橫梁 + 吊燈
-    PROP_ARCH         // 隧道拱門
+    PROP_ARCH,        // 隧道拱門
+    PROP_XMAS_TREE,   // 耶誕樹(側邊)
+    PROP_CANDY,       // 糖果拐杖(側邊)
+    PROP_GIFT,        // 禮物盒(側邊)
+    PROP_XMAS_LIGHTS  // 橫跨軌道的彩燈串
 } PropType;
 
 typedef struct Prop {
@@ -80,7 +84,7 @@ static void InitBuilding(Building *b, float z, int side) {
     b->color = RandomBuildingColor();
 }
 
-// 依計數決定道具類型(每 10 個區段一個循環)
+// 依計數決定道具類型(每 10 個區段一個循環,含耶誕裝飾)
 static void AssignProp(Prop *p, float z) {
     int slot = g_propCounter % 10;
     g_propCounter++;
@@ -90,8 +94,16 @@ static void AssignProp(Prop *p, float z) {
 
     if (slot == 0) {
         p->type = PROP_ARCH;
+    } else if (slot == 2) {
+        p->type = PROP_XMAS_TREE;
+    } else if (slot == 4) {
+        p->type = PROP_CANDY;
     } else if (slot == 5) {
         p->type = PROP_GANTRY;
+    } else if (slot == 6) {
+        p->type = PROP_GIFT;
+    } else if (slot == 8) {
+        p->type = PROP_XMAS_LIGHTS;
     } else if (slot == 3 || slot == 7) {
         p->type = PROP_PILLAR;
     } else {
@@ -226,6 +238,79 @@ static void DrawProp(const Prop *p, float playerZ) {
             DrawCube((Vector3){ 0, 8.4f, p->z }, 13.8f, 1.4f, 1.4f, arch);
             break;
         }
+        case PROP_XMAS_TREE: {
+            // 耶誕樹:樹幹 + 三層樹冠 + 金色樹星 + 彩燈球
+            float tx = p->side * 6.3f;
+            DrawCube((Vector3){ tx, 0.5f, p->z }, 0.4f, 1.0f, 0.4f,
+                     CLITERAL(Color){ 110, 75, 45, 255 });          // 樹幹
+            DrawCube((Vector3){ tx, 1.4f, p->z }, 2.2f, 1.2f, 2.2f, COL_XMAS_GREEN);
+            DrawCube((Vector3){ tx, 2.4f, p->z }, 1.6f, 1.0f, 1.6f, COL_XMAS_GREEN);
+            DrawCube((Vector3){ tx, 3.3f, p->z }, 1.0f, 0.9f, 1.0f, COL_XMAS_GREEN);
+            DrawCube((Vector3){ tx, 4.0f, p->z }, 0.35f, 0.35f, 0.35f, COL_XMAS_GOLD); // 樹星
+            // 彩燈球(紅/金/藍,固定分佈)
+            Color bulbs[3] = {
+                COL_XMAS_RED, COL_XMAS_GOLD,
+                CLITERAL(Color){ 90, 150, 255, 255 },
+            };
+            for (int b = 0; b < 3; b++) {
+                float by = 1.2f + b * 0.9f;
+                float bw = 1.1f - b * 0.35f;
+                DrawCube((Vector3){ tx - bw, by, p->z - bw }, 0.18f, 0.18f, 0.18f, bulbs[b]);
+                DrawCube((Vector3){ tx + bw, by + 0.3f, p->z + bw }, 0.18f, 0.18f, 0.18f, bulbs[(b + 1) % 3]);
+            }
+            break;
+        }
+        case PROP_CANDY: {
+            // 糖果拐杖:白底紅紋立桿 + 頂端彎鉤
+            float cx = p->side * 5.0f;
+            Color red = COL_XMAS_RED;
+            for (int s = 0; s < 5; s++) {
+                // 立桿(紅白相間)
+                Color c = (s % 2 == 0) ? COL_SNOW : red;
+                DrawCube((Vector3){ cx, 0.3f + s * 0.6f, p->z },
+                         0.28f, 0.6f, 0.28f, c);
+            }
+            // 彎鉤(朝軌道側,3 段)
+            float dir = -p->side;
+            DrawCube((Vector3){ cx + dir * 0.3f, 3.2f, p->z }, 0.28f, 0.28f, 0.28f, red);
+            DrawCube((Vector3){ cx + dir * 0.6f, 3.05f, p->z }, 0.28f, 0.28f, 0.28f, COL_SNOW);
+            DrawCube((Vector3){ cx + dir * 0.7f, 2.75f, p->z }, 0.28f, 0.28f, 0.28f, red);
+            break;
+        }
+        case PROP_GIFT: {
+            // 禮物盒:盒身 + 十字緞帶 + 蝴蝶結
+            float gx = p->side * 6.0f;
+            Color boxColors[3] = { COL_XMAS_RED, COL_XMAS_GREEN,
+                                   CLITERAL(Color){ 80, 130, 230, 255 } };
+            int gi = (int)fabsf(p->z * 7.0f) % 3;   // 依位置選色
+            Color box = boxColors[gi];
+            DrawCube((Vector3){ gx, 0.35f, p->z }, 0.9f, 0.7f, 0.9f, box);
+            // 緞帶(金色十字)
+            DrawCube((Vector3){ gx, 0.36f, p->z }, 0.95f, 0.72f, 0.22f, COL_XMAS_GOLD);
+            DrawCube((Vector3){ gx, 0.36f, p->z }, 0.22f, 0.72f, 0.95f, COL_XMAS_GOLD);
+            // 蝴蝶結
+            DrawCube((Vector3){ gx, 0.78f, p->z }, 0.3f, 0.15f, 0.3f, COL_XMAS_GOLD);
+            break;
+        }
+        case PROP_XMAS_LIGHTS: {
+            // 橫跨軌道的彩燈串(垂掛弧線 + 發光燈泡)
+            Color bulbs[4] = {
+                COL_XMAS_RED, COL_XMAS_GOLD, COL_XMAS_GREEN,
+                CLITERAL(Color){ 90, 150, 255, 255 },
+            };
+            for (int b = 0; b < 9; b++) {
+                float bx = -6.4f + b * 1.6f;
+                // 懸垂弧線(中間低兩端高)
+                float sag = 0.9f - 0.55f * (1.0f - fabsf(bx) / 6.4f);
+                float by = 6.6f - sag;
+                DrawCube((Vector3){ bx, by, p->z }, 0.22f, 0.22f, 0.22f, bulbs[b % 4]);
+                // 燈泡光暈
+                Color glow = bulbs[b % 4];
+                glow.a = 45;
+                DrawCube((Vector3){ bx, by, p->z }, 0.5f, 0.5f, 0.5f, glow);
+            }
+            break;
+        }
     }
 }
 
@@ -276,13 +361,15 @@ void WorldDraw(const World *w, float playerZ) {
             Building *b = &g_buildings[i];
             DrawCube((Vector3){ b->x, b->h * 0.5f, b->z },
                      b->w, b->h, b->d, b->color);
-            // 屋頂
+            // 屋頂 + 積雪
             DrawCube((Vector3){ b->x, b->h + 0.3f, b->z },
                      b->w + 0.4f, 0.6f, b->d + 0.4f,
                      CLITERAL(Color){ 80, 80, 90, 255 });
-            // 窗(朝向軌道的一面,2 排 x 3 欄)
+            DrawCube((Vector3){ b->x, b->h + 0.65f, b->z },
+                     b->w + 0.5f, 0.15f, b->d + 0.5f, COL_SNOW);
+            // 窗(朝向軌道的一面,2 排 x 3 欄,耶誕夜暖光)
             float faceX = b->x + (b->x > 0 ? -1 : 1) * (b->w * 0.5f + 0.02f);
-            Color win = CLITERAL(Color){ 40, 50, 70, 255 };
+            Color win = CLITERAL(Color){ 255, 214, 120, 255 };
             for (int row = 0; row < 2; row++) {
                 float wy = b->h * 0.4f + row * 2.2f;
                 for (int col = 0; col < 3; col++) {

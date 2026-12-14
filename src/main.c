@@ -27,6 +27,7 @@ static World      g_world;
 static Obstacles  g_obstacles;
 static Items      g_items;
 static ParticleSystem g_particles;
+static SnowSystem     g_snow;        // 聖誕雪花
 static GameState  g_state = STATE_MENU;
 static float      g_highScore = 0;
 static int        g_totalCoins = 0;
@@ -45,6 +46,7 @@ static void GameInit(void) {
     ObstaclesInit(&g_obstacles);
     ItemsInit(&g_items);
     ParticleInit(&g_particles);
+    SnowInit(&g_snow, g_player.z);
     g_newHighScore = false;
     g_shakeTimer = 0.0f;
     g_dustTimer = 0.0f;
@@ -58,11 +60,13 @@ static void GameInit(void) {
 static void StartGame(void) {
     GameInit();
     g_state = STATE_PLAYING;
+    AudioPlayBGM();   // 聖誕 BGM
 }
 
 // ===== 遊戲結束處理 =====
 static void EndGame(void) {
     g_state = STATE_GAMEOVER;
+    AudioStopBGM();   // 停止 BGM
 
     // 存檔:最高分 + 金幣
     SaveData data = SaveGet();
@@ -241,6 +245,9 @@ static void UpdateGame(float dt) {
 
     // 粒子更新
     ParticleUpdate(&g_particles, dt);
+
+    // 雪花更新(隨世界滾動 + 下落 + 搖曳)
+    SnowUpdate(&g_snow, dt, g_player.z, g_player.speed);
 }
 
 // ===== 繪製 =====
@@ -269,6 +276,7 @@ static void DrawGame(void) {
             WorldDrawChase(g_player.z, g_chaseTimer);
         }
         ParticleDraw(&g_particles);
+        SnowDraw(&g_snow);
     EndMode3D();
 
     // 2D HUD
@@ -313,6 +321,7 @@ int main(void) {
     // --- 主迴圈 ---
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
+        AudioUpdateBGM();   // BGM 循環維持
 
         switch (g_state) {
             case STATE_MENU:

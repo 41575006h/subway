@@ -16,6 +16,11 @@ static Sound g_sfx[SFX_COUNT];
 static bool  g_muted = false;
 static bool  g_inited = false;
 
+// BGM 前置宣告(實作於檔案下方)
+static Sound g_bgm = { 0 };
+static bool  g_bgmLoaded = false;
+static bool  g_bgmWanted = false;
+
 // 各音效長度(秒)
 static float SfxDuration(int type) {
     switch (type) {
@@ -111,19 +116,124 @@ void AudioShutdown(void) {
     if (!g_inited) return;
     // 釋放所有音效(零初始化的 Sound 呼叫 UnloadSound 是安全的 no-op)
     for (int i = 0; i < SFX_COUNT; i++) UnloadSound(g_sfx[i]);
+    if (g_bgmLoaded) { StopSound(g_bgm); UnloadSound(g_bgm); g_bgmLoaded = false; }
     CloseAudioDevice();
     g_inited = false;
 }
 
-// BGM:保留介面(目前無 BGM 檔時不播放)
-static bool g_bgmPlaying = false;
+// ===== BGM:程序化合成「Jingle Bells」風格聖誕旋律 =====
+// 鈴聲音色(正弦+泛音、指數衰減)+ 低音伴奏,循環播放
+#define BGM_BEAT 0.30f   // 每拍秒數(≈200 BPM)
+
+// 旋律音符表:{頻率, 拍數}(C 大調)
+// Jingle Bells 副歌:E E E | E E E | E G C. D. E | F F F F. F. E E E. D. D E. D. G
+typedef struct { float freq; float beats; } BgmNote;
+static const BgmNote g_melody[] = {
+    { 329.63f, 1 }, { 329.63f, 1 }, { 329.63f, 2 },          // Jingle bells, jingle bells
+    { 329.63f, 1 }, { 329.63f, 1 }, { 329.63f, 2 },          // jingle all the way
+    { 329.63f, 1 }, { 392.00f, 1 }, { 261.63f, 1.5f },       // Oh what fun it is to
+    { 293.66f, 0.5f }, { 329.63f, 4 },                       // ride in a one-horse open sleigh
+    { 349.23f, 1 }, { 349.23f, 1 }, { 349.23f, 1.5f },       // Hey!
+    { 349.23f, 0.5f },                                       // (F F F F.)
+    { 349.23f, 1 }, { 329.63f, 1 }, { 329.63f, 1 },          // jingle bells, jingle bells
+    { 329.63f, 0.5f }, { 329.63f, 0.5f },                    // (E E.)
+    { 329.63f, 1 }, { 293.66f, 1 }, { 293.66f, 1 },          // jingle all the way
+    { 293.66f, 1 }, { 329.63f, 1 },                          // Oh what fun it is to ride
+    { 392.00f, 2 }, { 392.00f, 2 },                          // in a one-horse open sleigh!
+};
+#define MELODY_NOTES (sizeof(g_melody) / sizeof(g_melody[0]))
+
+// 低音伴奏:每 2 拍一個根音(C3/G2 交替)
+static const float g_bass[] = { 130.81f, 98.00f, 130.81f, 98.00f };
+
+// 合成 BGM 的 Wave(16-bit mono)
+static Wave SynthBGMWave(void) {
+    // 總拍數
+    float totalBeats = 0;
+    for (int i = 0; i < (int)MELODY_NOTES; i++) totalBeats += g_melody[i].beats;
+    float dur = totalBeats * BGM_BEAT + 0.4f;   // 尾端留衰減時間
+    int n = (int)(SAMPLE_RATE * dur);
+
+    Wave w = { 0 };
+    w.frameCount  = n;
+    w.sampleRate  = SAMPLE_RATE;
+    w.sampleSize  = 16;
+    w.channels    = 1;
+    w.data        = MemAlloc((unsigned int)(n * 2));
+
+    short *samples = (short *)w.data;
+    if (!samples) { w.frameCount = 0; return w; }
+
+    // 預先計算每個音符的起始取樣位置
+    float noteStart[64];
+    int noteCount = (int)MELODY_NOTES;
+    float acc = 0;
+    for (int i = 0; i < noteCount; i++) {
+        noteStart[i] = acc;
+        acc += g_melody[i].beats * BGM_BEAT;
+    }
+
+    for (int i = 0; i < n; i++) {
+        float t = (float)i / (float)SAMPLE_RATE;
+        float v = 0.0f;
+
+        // --- 旋律:鈴聲音色(基頻 + 2 倍泛音 + 3 倍泛音),音符內指數衰減 ---
+        for (int k = 0; k < noteCount; k++) {
+            float t0 = noteStart[k];
+            float t1 = t0 + g_melody[k].beats * BGM_BEAT;
+            if (t >= t0 && t < t1) {
+                float nt = t - t0;                       // 音符內時間
+                float f  = g_melody[k].freq;
+                float env = expf(-nt * 3.0f);            // 鈴聲衰減
+                // 起音(避免爆音)
+                if (nt < 0.01f) env *= nt / 0.01f;
+                float tone = sinf(TWO_PI * f * nt)
+                           + 0.45f * sinf(TWO_PI * f * 2.0f * nt)
+                           + 0.20f * sinf(TWO_PI * f * 3.0f * nt);
+                v += tone * env * 0.30f;
+                break;
+            }
+        }
+
+        // --- 低音:每 2 拍一個根音,柔和正弦 ---
+        int bassIdx = (int)(t / (BGM_BEAT * 2.0f)) % 4;
+        float bt = fmodf(t, BGM_BEAT * 2.0f);
+        float benv = expf(-bt * 1.5f);
+        if (bt < 0.02f) benv *= bt / 0.02f;
+        v += sinf(TWO_PI * g_bass[bassIdx] * t) * benv * 0.18f;
+
+        // 限幅
+        if (v >  1.0f) v =  1.0f;
+        if (v < -1.0f) v = -1.0f;
+        samples[i] = (short)(v * 32767.0f);
+    }
+    return w;
+}
 
 void AudioPlayBGM(void) {
-    g_bgmPlaying = true;  // 標記(無實際音樂時不做事)
+    if (!g_inited) return;
+    g_bgmWanted = true;
+    if (!g_bgmLoaded) {
+        Wave w = SynthBGMWave();
+        if (w.frameCount > 0) {
+            g_bgm = LoadSoundFromWave(w);
+            UnloadWave(w);
+            g_bgmLoaded = true;
+            printf("[Audio] 聖誕 BGM 合成完成(Jingle Bells)\n");
+        }
+    }
+    if (g_bgmLoaded) PlaySound(g_bgm);
 }
 
 void AudioStopBGM(void) {
-    g_bgmPlaying = false;
+    g_bgmWanted = false;
+    if (g_bgmLoaded) StopSound(g_bgm);
+}
+
+// 每幀呼叫:循環播放(曲終自動重播)
+void AudioUpdateBGM(void) {
+    if (!g_bgmWanted || !g_bgmLoaded) return;
+    if (!IsSoundPlaying(g_bgm)) PlaySound(g_bgm);
 }
 
 // 播放音效

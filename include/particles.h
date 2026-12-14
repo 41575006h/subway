@@ -50,4 +50,28 @@ void ParticleDraw(const ParticleSystem *ps);
 // 重置(清除所有粒子)
 void ParticleReset(ParticleSystem *ps);
 
+// ===== 聖誕雪花系統(獨立於特效粒子池,持續飄落) =====
+#define MAX_SNOWFLAKES 130
+
+typedef struct Snowflake {
+    float x, y, z;        // 位置
+    float fallSpeed;      // 下落速度
+    float swayPhase;      // 搖曳相位
+    float swayAmp;        // 搖曳幅度
+    float size;           // 大小
+} Snowflake;
+
+typedef struct SnowSystem {
+    Snowflake flakes[MAX_SNOWFLAKES];
+} SnowSystem;
+
+// 初始化雪花(以玩家 z 為中心分佈)
+void SnowInit(SnowSystem *ss, float playerZ);
+
+// 更新:ss = 世界滾動速度(玩家速度),雪花隨世界向後飄 + 下落 + 搖曳
+void SnowUpdate(SnowSystem *ss, float dt, float playerZ, float scrollSpeed);
+
+// 繪製雪花(3D 場景中)
+void SnowDraw(const SnowSystem *ss);
+
 #endif // PARTICLES_H

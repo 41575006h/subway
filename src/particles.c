@@ -151,3 +151,49 @@ void ParticleDraw(const ParticleSystem *ps) {
         DrawSphere((Vector3){ p->x, p->y, p->z }, p->size, c);
     }
 }
+
+// ===== 聖誕雪花系統 =====
+
+// 在玩家前方視野內重新生成一朵雪花
+static void RespawnSnowflake(Snowflake *f, float playerZ) {
+    f->x = (float)GetRandomValue(-140, 140) / 10.0f;        // -14 ~ 14
+    f->y = 6.0f + (float)GetRandomValue(0, 90) / 10.0f;     // 6 ~ 15
+    f->z = playerZ - 55.0f + (float)GetRandomValue(0, 65) / 1.25f; // 前方 -55 ~ -3
+    f->fallSpeed = 1.2f + (float)GetRandomValue(0, 130) / 100.0f;
+    f->swayPhase = (float)GetRandomValue(0, 628) / 100.0f;
+    f->swayAmp   = 0.3f + (float)GetRandomValue(0, 50) / 100.0f;
+    f->size      = 0.04f + (float)GetRandomValue(0, 5) / 100.0f;
+}
+
+void SnowInit(SnowSystem *ss, float playerZ) {
+    for (int i = 0; i < MAX_SNOWFLAKES; i++) {
+        RespawnSnowflake(&ss->flakes[i], playerZ);
+        // 初始時讓 y 分佈更平均(避免全部同時落地)
+        ss->flakes[i].y = (float)GetRandomValue(0, 150) / 10.0f;
+    }
+}
+
+void SnowUpdate(SnowSystem *ss, float dt, float playerZ, float scrollSpeed) {
+    float time = GetTime();
+    for (int i = 0; i < MAX_SNOWFLAKES; i++) {
+        Snowflake *f = &ss->flakes[i];
+
+        // 下落 + 搖曳 + 隨世界滾動向後(+z)
+        f->y -= f->fallSpeed * dt;
+        f->x += sinf(time * 1.5f + f->swayPhase) * f->swayAmp * dt;
+        f->z += scrollSpeed * dt;
+
+        // 落地或飛過相機 → 重生
+        if (f->y < 0.0f || f->z > playerZ + 10.0f) {
+            RespawnSnowflake(f, playerZ);
+        }
+    }
+}
+
+void SnowDraw(const SnowSystem *ss) {
+    for (int i = 0; i < MAX_SNOWFLAKES; i++) {
+        const Snowflake *f = &ss->flakes[i];
+        Color c = CLITERAL(Color){ 255, 255, 255, 220 };
+        DrawSphere((Vector3){ f->x, f->y, f->z }, f->size, c);
+    }
+}

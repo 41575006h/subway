@@ -170,7 +170,6 @@ void PlayerDraw(const Player *p) {
     Color bodyColor = COL_PLAYER;
     Color headColor = CLITERAL(Color){ 255, 220, 180, 255 };  // 皮膚
     Color limbColor = CLITERAL(Color){ 60, 90, 160, 255 };    // 褲子藍
-    Color capColor  = CLITERAL(Color){ 220, 60, 60, 255 };    // 紅帽
     Color packColor = CLITERAL(Color){ 90, 200, 120, 255 };   // 綠背包
     Color shoeColor = p->sneakers
         ? CLITERAL(Color){ 255, 60, 60, 255 }     // 跑鞋:紅
@@ -186,11 +185,22 @@ void PlayerDraw(const Player *p) {
     float headY = baseY + bodyH - 0.25f;
     DrawCube((Vector3){ p->x + leanX, headY, p->z }, 0.5f, 0.5f, 0.5f, headColor);
 
-    // === 帽子(頂 + 帽檐朝前 -z) ===
-    DrawCube((Vector3){ p->x + leanX, headY + 0.3f, p->z },
-             0.55f, 0.16f, 0.55f, capColor);
-    DrawCube((Vector3){ p->x + leanX, headY + 0.22f, p->z - 0.35f },
-             0.5f, 0.08f, 0.25f, capColor);
+    // === 耶誕老公公帽(白色帽檐 + 紅帽身 + 白色絨球,微向後傾) ===
+    Color santaRed  = COL_XMAS_RED;
+    Color santaWhite = COL_SNOW;
+    // 白色帽檐(繞頭一圈)
+    DrawCube((Vector3){ p->x + leanX, headY + 0.24f, p->z },
+             0.58f, 0.14f, 0.58f, santaWhite);
+    // 帽身(紅色,往上縮小、往後傾)
+    DrawCube((Vector3){ p->x + leanX, headY + 0.38f, p->z + 0.04f },
+             0.5f, 0.16f, 0.5f, santaRed);
+    DrawCube((Vector3){ p->x + leanX, headY + 0.52f, p->z + 0.1f },
+             0.38f, 0.14f, 0.38f, santaRed);
+    DrawCube((Vector3){ p->x + leanX, headY + 0.64f, p->z + 0.18f },
+             0.26f, 0.12f, 0.26f, santaRed);
+    // 白色絨球(帽尖)
+    DrawCube((Vector3){ p->x + leanX, headY + 0.72f, p->z + 0.28f },
+             0.2f, 0.2f, 0.2f, santaWhite);
 
     // === 軀幹 ===
     float torsoY = baseY + bodyH * 0.55f;

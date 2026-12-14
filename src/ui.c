@@ -166,42 +166,78 @@ static void DrawMenuTracks(void) {
     }
 }
 
-// ===== 主選單(封面) =====
-void UIDrawMenu(void) {
+// ===== 耶誕樹(2D,天際線裝飾) =====
+static void DrawMenuXmasTree(int x, int y, float scale) {
+    // 樹幹
+    DrawRectangle((int)(x - 8 * scale), (int)(y - 20 * scale),
+                  (int)(16 * scale), (int)(30 * scale),
+                  CLITERAL(Color){ 110, 75, 45, 255 });
+    // 三層樹冠(由下而上)
+    Color green = COL_XMAS_GREEN;
+    DrawTriangle((Vector2){ x - 50 * scale, y - 15 * scale },
+                 (Vector2){ x + 50 * scale, y - 15 * scale },
+                 (Vector2){ x, y - 70 * scale }, green);
+    DrawTriangle((Vector2){ x - 40 * scale, y - 55 * scale },
+                 (Vector2){ x + 40 * scale, y - 55 * scale },
+                 (Vector2){ x, y - 105 * scale }, green);
+    DrawTriangle((Vector2){ x - 30 * scale, y - 90 * scale },
+                 (Vector2){ x + 30 * scale, y - 90 * scale },
+                 (Vector2){ x, y - 135 * scale }, green);
+    // 樹星(金色)
+    DrawCircle((int)x, (int)(y - 140 * scale), (int)(8 * scale), COL_XMAS_GOLD);
+    // 彩燈球
+    Color bulbs[3] = { COL_XMAS_RED, COL_XMAS_GOLD,
+                       CLITERAL(Color){ 90, 150, 255, 255 } };
+    for (int b = 0; b < 6; b++) {
+        float bx = x + ((b % 2 == 0) ? -1 : 1) * (12 + b * 6) * scale;
+        float by = y - (25 + b * 18) * scale;
+        DrawCircle((int)bx, (int)by, (int)(4 * scale), bulbs[b % 3]);
+    }
+    // 積雪(樹冠上緣)
+    DrawRectangle((int)(x - 50 * scale), (int)(y - 18 * scale),
+                  (int)(100 * scale), (int)(4 * scale), COL_SNOW);
+}
+
+// ===== 主選單(封面,耶誕夜主題) =====
+void UIDrawMenu(int totalCoins, int highScore) {
     float time = GetTime();
     
-    // === 背景:天空漸層 ===
+    // === 背景:耶誕夜天空漸層(深藍 -> 紫) ===
     for (int i = 0; i < SCREEN_HEIGHT; i += 4) {
         float t = (float)i / SCREEN_HEIGHT;
         Color sky = CLITERAL(Color){
-            (unsigned char)(100 + 80 * t),
-            (unsigned char)(150 + 80 * t),
-            (unsigned char)(220 + 35 * t),
+            (unsigned char)(18 + 40 * t),
+            (unsigned char)(28 + 30 * t),
+            (unsigned char)(62 + 60 * t),
             255
         };
         DrawRectangle(0, i, SCREEN_WIDTH, 4, sky);
     }
     
-    // === 太陽 ===
-    DrawCircle(100, 100, 50, CLITERAL(Color){ 255, 220, 100, 255 });
-    DrawCircle(100, 100, 40, CLITERAL(Color){ 255, 240, 150, 255 });
+    // === 月亮 ===
+    DrawCircle(100, 100, 45, CLITERAL(Color){ 245, 245, 220, 255 });
+    DrawCircle(115, 92, 38, CLITERAL(Color){ 30, 40, 80, 255 });  // 月牙
     
-    // === 雲朵 ===
-    for (int i = 0; i < 3; i++) {
-        int cx = 300 + i * 350;
-        int cy = 80 + i * 30;
-        DrawCircle(cx, cy, 30, CLITERAL(Color){ 255, 255, 255, 200 });
-        DrawCircle(cx + 25, cy - 10, 25, CLITERAL(Color){ 255, 255, 255, 200 });
-        DrawCircle(cx + 50, cy, 28, CLITERAL(Color){ 255, 255, 255, 200 });
+    // === 星星(閃爍) ===
+    for (int i = 0; i < 40; i++) {
+        int sx = (i * 173 + 61) % SCREEN_WIDTH;
+        int sy = (i * 97 + 23) % 300;
+        float twinkle = 0.5f + 0.5f * sinf(time * 2.0f + i);
+        Color star = CLITERAL(Color){ 255, 255, 220, (unsigned char)(120 + 100 * twinkle) };
+        DrawCircle(sx, sy, 2, star);
     }
     
     // === 城市天際線 ===
-    DrawMenuBuilding(50, 250, 80, 150, CLITERAL(Color){ 120, 140, 180, 255 });
-    DrawMenuBuilding(150, 220, 100, 180, CLITERAL(Color){ 140, 160, 200, 255 });
-    DrawMenuBuilding(270, 280, 70, 120, CLITERAL(Color){ 100, 120, 160, 255 });
-    DrawMenuBuilding(900, 240, 90, 160, CLITERAL(Color){ 130, 150, 190, 255 });
-    DrawMenuBuilding(1010, 260, 110, 140, CLITERAL(Color){ 150, 170, 210, 255 });
-    DrawMenuBuilding(1140, 230, 80, 170, CLITERAL(Color){ 110, 130, 170, 255 });
+    DrawMenuBuilding(50, 250, 80, 150, CLITERAL(Color){ 60, 75, 110, 255 });
+    DrawMenuBuilding(150, 220, 100, 180, CLITERAL(Color){ 70, 85, 120, 255 });
+    DrawMenuBuilding(270, 280, 70, 120, CLITERAL(Color){ 55, 70, 105, 255 });
+    DrawMenuBuilding(900, 240, 90, 160, CLITERAL(Color){ 65, 80, 115, 255 });
+    DrawMenuBuilding(1010, 260, 110, 140, CLITERAL(Color){ 75, 90, 125, 255 });
+    DrawMenuBuilding(1140, 230, 80, 170, CLITERAL(Color){ 60, 75, 110, 255 });
+    
+    // === 耶誕樹(天際線兩側) ===
+    DrawMenuXmasTree(420, 400, 1.0f);
+    DrawMenuXmasTree(820, 405, 0.8f);
     
     // === 橋樑 ===
     DrawMenuBridge();
@@ -214,7 +250,16 @@ void UIDrawMenu(void) {
     DrawMenuCharacter(650, 530, 1.0f, CLITERAL(Color){ 100, 200, 100, 255 });
     DrawMenuCharacter(950, 515, 1.1f, CLITERAL(Color){ 100, 150, 255, 255 });
     
-    // === 標題(3D 效果) ===
+    // === 飄雪(2D,時間驅動) ===
+    for (int i = 0; i < 80; i++) {
+        float speed = 40.0f + (i % 7) * 12.0f;
+        float sx = fmodf((float)i * 137.0f + sinf(time * 0.8f + i) * 30.0f, (float)SCREEN_WIDTH);
+        float sy = fmodf(time * speed + (float)i * 53.0f, (float)SCREEN_HEIGHT);
+        float r = 1.5f + (i % 3);
+        DrawCircle((int)sx, (int)sy, r, CLITERAL(Color){ 255, 255, 255, 200 });
+    }
+    
+    // === 標題(3D 效果,耶誕紅金) ===
     const char *title = "SUBWAY RUNNER";
     int titleSize = 70;
     int titleX = SCREEN_WIDTH / 2 - MeasureText(title, titleSize) / 2;
@@ -228,22 +273,31 @@ void UIDrawMenu(void) {
         for (int j = -2; j <= 2; j++) {
             if (i != 0 || j != 0) {
                 DrawText(title, titleX + i, titleY + j, titleSize,
-                         CLITERAL(Color){ 50, 50, 80, 255 });
+                         CLITERAL(Color){ 90, 20, 25, 255 });
             }
         }
     }
-    // 主體
-    DrawText(title, titleX, titleY, titleSize,
-             CLITERAL(Color){ 255, 200, 50, 255 });
+    // 主體(耶誕紅)
+    DrawText(title, titleX, titleY, titleSize, COL_XMAS_RED);
     
     // === 副標題 ===
     DrawTextSmart("3D 無盡跑酷遊戲", "3D Endless Runner",
                   SCREEN_WIDTH / 2 - MeasureText("3D Endless Runner", 24) / 2,
                   200, 24, COL_UI_TEXT);
     
+    // === 耶誕祝賀標語(閃爍金色) ===
+    const char *xmas = "MERRY CHRISTMAS!";
+    int xmasColorA = (int)(180 + 75 * sinf(time * 3.0f));
+    DrawText(xmas, SCREEN_WIDTH / 2 - MeasureText(xmas, 26) / 2, 235, 26,
+             CLITERAL(Color){ 255, 205, 70, (unsigned char)xmasColorA });
+    
     // === 金幣顯示 ===
     DrawMenuCoin(SCREEN_WIDTH - 150, 50, 20);
-    DrawNumber(SCREEN_WIDTH - 120, 35, 28, COL_UI_TEXT, "%d", 0);
+    DrawNumber(SCREEN_WIDTH - 120, 35, 28, COL_UI_TEXT, "%d", totalCoins);
+
+    // === 最高分顯示 ===
+    DrawTextSmart("最高分", "HIGH SCORE", SCREEN_WIDTH - 200, 90, 18, COL_UI_ACCENT);
+    DrawNumber(SCREEN_WIDTH - 200, 112, 24, COL_UI_TEXT, "%d", highScore);
     
     // === 開始按鈕 ===
     float pulse = 1.0f + 0.05f * sinf(time * 3.0f);
