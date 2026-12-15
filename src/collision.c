@@ -1,5 +1,6 @@
 // collision.c - 碰撞偵測實作
 #include "collision.h"
+#include "world.h"
 
 // 檢查玩家與所有障礙物碰撞
 // supportY > 0(站在斜坡/車頂)時,跳過「同跑道」的火車碰撞:
@@ -21,6 +22,16 @@ bool CollisionCheckObstacles(const Player *p, const Obstacles *o, float supportY
             return true;  // 撞到障礙
         }
     }
+
+    // 隧道碰撞(類型1中央分隔牆:擋中跑道,跳不過去)
+    Rectangle3D tcoll[8];
+    int tn = WorldGetTunnelColliders(p->z, tcoll, 8);
+    for (int i = 0; i < tn; i++) {
+        if (CheckCollision3D(pb, tcoll[i])) {
+            return true;  // 撞到分隔牆
+        }
+    }
+
     return false;
 }
 

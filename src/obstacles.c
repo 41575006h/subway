@@ -1,5 +1,6 @@
 // obstacles.c - 障礙物實作
 #include "obstacles.h"
+#include "world.h"
 #include <stdlib.h>
 
 // 初始化障礙物系統
@@ -24,10 +25,10 @@ static void SetBarrier(Obstacle *ob, float z, int lane) {
     ob->type = OBS_BARRIER;
     ob->lane = lane;
     ob->x = LaneX(lane);
-    ob->y = 0.5f;             // 中心高度
+    ob->y = 0.6f;             // 中心高度(0~1.2;低矮路障,一般跳躍可跨越,下方無空隙無法滑行)
     ob->z = z;
     ob->w = LANE_WIDTH * 0.8f;
-    ob->h = 1.0f;
+    ob->h = 1.2f;
     ob->d = 0.6f;
     ob->active = true;
     ob->moving = false;
@@ -39,40 +40,40 @@ static void SetOverhead(Obstacle *ob, float z, int lane) {
     ob->type = OBS_OVERHEAD;
     ob->lane = lane;
     ob->x = LaneX(lane);
-    ob->y = 1.3f;             // 橫桿中心(底約 1.1,站立會撞到,滑行可過)
+    ob->y = 1.8f;             // 橫桿中心(1.1~2.5;下方留 1.1 空隙供滑行,上方封死防止跳過)
     ob->z = z;
     ob->w = LANE_WIDTH * 0.9f;
-    ob->h = 0.4f;
+    ob->h = 1.4f;
     ob->d = 0.4f;
     ob->active = true;
     ob->moving = false;
     ob->moveSpeed = 0;
 }
 
-// 設定雙層複合路障(下層柵欄+上層門框,0~2.5m 無空隙,只能換跑道)
+// 設定全封閉牆面(完整阻擋,高度 > 跳躍頂點 3.58,無法跳過,只能換跑道)
 static void SetComposite(Obstacle *ob, float z, int lane) {
     ob->type = OBS_COMPOSITE;
     ob->lane = lane;
     ob->x = LaneX(lane);
-    ob->y = 1.25f;             // 中心高度(0~2.5)
+    ob->y = 1.9f;             // 中心高度(0~3.8;高于跳躍頂點 3.58,不可跨越)
     ob->z = z;
     ob->w = LANE_WIDTH * 0.9f;
-    ob->h = 2.5f;
+    ob->h = 3.8f;
     ob->d = 0.6f;
     ob->active = true;
     ob->moving = false;
     ob->moveSpeed = 0;
 }
 
-// 設定一台火車(換跑道閃避)
+// 設定一台火車(換跑道閃避;車身加高,一般跳躍無法上車頂)
 static void SetTrain(Obstacle *ob, float z, int lane) {
     ob->type = OBS_TRAIN;
     ob->lane = lane;
     ob->x = LaneX(lane);
-    ob->y = 1.4f;
+    ob->y = RAMP_HEIGHT * 0.5f;   // 中心高度(車頂 = RAMP_HEIGHT = 4.2)
     ob->z = z;
     ob->w = LANE_WIDTH * 0.9f;
-    ob->h = 2.8f;
+    ob->h = RAMP_HEIGHT;          // 車高 = 4.2(> 跳躍頂點 3.58)
     ob->d = 13.0f;            // 車身長
     ob->active = true;
     ob->moving = false;
@@ -92,6 +93,77 @@ static void SetRamp(Obstacle *ob, float trainZ, int lane) {
     ob->active = true;
     ob->moving = false;
     ob->moveSpeed = 0;
+}
+
+// ===== 連段組合模式 =====
+// 連段 = 一序列有節奏的排(連跳/連滑/跳滑交替/換道火陣/封鎖跳)
+// 間距隨玩家速度縮放,確保任何速度下節奏都成立
+
+typedef struct {
+    const char *name;
+    int minDist;              // 解鎖距離(公尺)
+    int rows;                 // 排數
+    float spacingMult;        // 排間距 = playerSpeed * spacingMult
+    float minSpacing;         // 最小間距
+    ObstacleType rowType[4];  // 每排類型
+    int laneMode;             // 0=同跑道  1=火車鋸齒  2=雙封鎖+自由道
+} ComboPattern;
+
+static const ComboPattern PATTERNS[] = {
+    // name            minDist rows mult   min    rowType                                laneMode
+    { "JumpChain",      120,   3, 0.72f, 6.0f, { OBS_BARRIER,  OBS_BARRIER,  OBS_BARRIER,  0 }, 0 },
+    { "SlideChain",     220,   3, 0.62f, 5.0f, { OBS_OVERHEAD, OBS_OVERHEAD, OBS_OVERHEAD, 0 }, 0 },
+    { "WallJump",       320,   2, 0.65f, 5.0f, { OBS_COMPOSITE, OBS_BARRIER, 0,            0 }, 2 },
+    { "JumpSlideMix",   450,   3, 0.68f, 5.5f, { OBS_BARRIER,  OBS_OVERHEAD, OBS_BARRIER,  0 }, 0 },
+    { "TrainZigzag",    600,   2, 0.0f,  0.0f, { OBS_TRAIN,    OBS_TRAIN,    0,            0 }, 1 },
+};
+#define PATTERN_COUNT ((int)(sizeof(PATTERNS) / sizeof(PATTERNS[0])))
+
+// 依類型生成單一障礙(供連段使用)
+static void SpawnTyped(Obstacles *o, ObstacleType t, float z, int lane) {
+    Obstacle *ob = FindFree(o);
+    if (!ob) return;
+    switch (t) {
+        case OBS_BARRIER:   SetBarrier(ob, z, lane);   break;
+        case OBS_OVERHEAD:  SetOverhead(ob, z, lane);  break;
+        case OBS_COMPOSITE: SetComposite(ob, z, lane); break;
+        case OBS_TRAIN:     SetTrain(ob, z, lane);     break;
+        default: break;
+    }
+}
+
+// 生成一個連段,回傳連段總長度(z 方向)
+static float SpawnPattern(Obstacles *o, float z, int patIdx, float playerSpeed) {
+    const ComboPattern *p = &PATTERNS[patIdx];
+
+    // 換道火陣:兩排各擋 2 道、共享 1 道,自由道相異(強迫連續換道)
+    if (p->laneMode == 1) {
+        float spacing = 13.0f + 5.0f + playerSpeed * 0.7f;  // 車長 + 反應空隙
+        int f1 = GetRandomValue(0, 2);                       // 第一排自由道
+        int f2 = (f1 + 1 + GetRandomValue(0, 1)) % 3;        // 第二排自由道(與 f1 不同)
+        for (int lane = 0; lane < 3; lane++) {
+            if (lane != f1) SpawnTyped(o, OBS_TRAIN, z, lane);
+            if (lane != f2) SpawnTyped(o, OBS_TRAIN, z - spacing, lane);
+        }
+        return spacing;
+    }
+
+    // 封鎖跳:第一排牆面擋 2 道,第二排在自由道放路障(換道後接跳)
+    if (p->laneMode == 2) {
+        float spacing = fmaxf(p->minSpacing, playerSpeed * p->spacingMult);
+        int freeLane = GetRandomValue(0, 2);
+        for (int lane = 0; lane < 3; lane++)
+            if (lane != freeLane) SpawnTyped(o, OBS_COMPOSITE, z, lane);
+        SpawnTyped(o, p->rowType[1], z - spacing, freeLane);
+        return spacing;
+    }
+
+    // 同跑道節奏連段(連跳/連滑/跳滑交替)
+    float spacing = fmaxf(p->minSpacing, playerSpeed * p->spacingMult);
+    int lane = GetRandomValue(0, 2);
+    for (int i = 0; i < p->rows; i++)
+        SpawnTyped(o, p->rowType[i], z - spacing * (float)i, lane);
+    return spacing * (float)(p->rows - 1);
 }
 
 // 生成一排障礙物(在指定 z)
@@ -121,7 +193,7 @@ static void SpawnRow(Obstacles *o, float z) {
         } else if (r < 9) {
             SetOverhead(ob, z, lane);         // 20% 高架路障(滑)
         } else if (r < 12) {
-            SetComposite(ob, z, lane);        // 15% 雙層複合路障(只能換道)
+            SetComposite(ob, z, lane);        // 15% 全封閉牆面(只能換道)
         } else {
             SetTrain(ob, z, lane);            // 40% 火車
             // 25% 機率是"開過來的火車"(往玩家方向移動,有大燈)
@@ -149,10 +221,43 @@ void ObstaclesUpdate(Obstacles *o, float playerZ, float dt, float playerSpeed) {
     if (speedRatio < 1.0f) speedRatio = 1.0f;
     int guard = 0;
     while (o->cursorZ > playerZ - SPAWN_AHEAD && guard < 20) {
-        SpawnRow(o, o->cursorZ);
-        o->cursorZ -= o->nextInterval;
-        // 隨機間距 12~20,依速度比例拉長
-        o->nextInterval = (12.0f + (float)GetRandomValue(0, 80) / 10.0f) * speedRatio;
+        // 游標在隧道內 -> 跳過隧道(隧道內不生成障礙物)
+        float exitZ = WorldTunnelExit(o->cursorZ);
+        if (exitZ < o->cursorZ) {
+            o->cursorZ = exitZ - 10.0f;  // 跳到隧道遠端 + 10m 緩衝
+            guard++;
+            continue;
+        }
+
+        float dist = -playerZ;   // 已跑距離(連段解鎖用)
+
+        // 連段機率隨距離提升(8% -> 45%)
+        float patChance = 0.08f + dist / 2000.0f;
+        if (patChance > 0.45f) patChance = 0.45f;
+
+        int patIdx = -1;
+        if (GetRandomValue(0, 99) < (int)(patChance * 100.0f)) {
+            int unlocked[PATTERN_COUNT];
+            int n = 0;
+            for (int i = 0; i < PATTERN_COUNT; i++)
+                if (dist >= (float)PATTERNS[i].minDist) unlocked[n++] = i;
+            if (n > 0) patIdx = unlocked[GetRandomValue(0, n - 1)];
+        }
+
+        if (patIdx >= 0) {
+            // 生成連段;35% 機率短喘息(連段接連段),否則正常喘息
+            float len = SpawnPattern(o, o->cursorZ, patIdx, playerSpeed);
+            o->cursorZ -= len;
+            if (GetRandomValue(0, 99) < 35)
+                o->nextInterval = (6.0f + (float)GetRandomValue(0, 30) / 10.0f) * speedRatio;
+            else
+                o->nextInterval = (10.0f + (float)GetRandomValue(0, 60) / 10.0f) * speedRatio;
+        } else {
+            SpawnRow(o, o->cursorZ);
+            o->cursorZ -= o->nextInterval;
+            // 隨機間距 12~20,依速度比例拉長
+            o->nextInterval = (12.0f + (float)GetRandomValue(0, 80) / 10.0f) * speedRatio;
+        }
         guard++;
     }
 
@@ -194,18 +299,23 @@ void ObstaclesDraw(const Obstacles *o, float playerZ) {
                 break;
             }
             case OBS_OVERHEAD: {
-                // 橫桿:兩根支柱 + 橫桿
+                // 高懸路障:兩根支柱 + 上方封死面板(下方留空隙供滑行,防止跳過)
                 Color postColor = CLITERAL(Color){ 100, 100, 110, 255 };
-                float postH = ob->y + ob->h * 0.5f;  // 支柱高度(到地面)
-                // 左支柱
-                DrawCube((Vector3){ ob->x - ob->w * 0.5f, postH * 0.5f, ob->z },
-                         0.15f, postH, 0.15f, postColor);
+                float barBottom = ob->y - ob->h * 0.5f;   // 面板底(≈1.1,滑行空隙頂)
+                float barTop = ob->y + ob->h * 0.5f;       // 面板頂(≈2.5)
+                // 左支柱(地面 -> 面板頂)
+                DrawCube((Vector3){ ob->x - ob->w * 0.5f, barTop * 0.5f, ob->z },
+                         0.15f, barTop, 0.15f, postColor);
                 // 右支柱
-                DrawCube((Vector3){ ob->x + ob->w * 0.5f, postH * 0.5f, ob->z },
-                         0.15f, postH, 0.15f, postColor);
-                // 橫桿(黃黑)
+                DrawCube((Vector3){ ob->x + ob->w * 0.5f, barTop * 0.5f, ob->z },
+                         0.15f, barTop, 0.15f, postColor);
+                // 面板(黃,1.1~2.5 上方封死)
                 DrawCube((Vector3){ ob->x, ob->y, ob->z }, ob->w, ob->h, ob->d,
                          CLITERAL(Color){ 240, 200, 40, 255 });
+                // 面板下緣紅色警示條(標示滑行空隙頂界)
+                DrawCube((Vector3){ ob->x, barBottom + 0.08f, ob->z },
+                         ob->w + 0.03f, 0.16f, ob->d + 0.03f,
+                         CLITERAL(Color){ 220, 60, 60, 255 });
                 break;
             }
             case OBS_TRAIN: {
@@ -247,24 +357,18 @@ void ObstaclesDraw(const Obstacles *o, float playerZ) {
                 break;
             }
             case OBS_COMPOSITE: {
-                // 雙層複合路障:下層紅白柵欄 + 上層門框橫板(0~2.5m 無空隙)
-                // 下層:紅白條紋柵欄(0~1.0)
-                DrawCube((Vector3){ ob->x, 0.5f, ob->z }, ob->w, 1.0f, ob->d, COL_OBSTACLE);
+                // 全封閉牆面(0~3.8m,高度 > 跳躍頂點 3.58,不可跨越,只能換跑道)
+                DrawCube((Vector3){ ob->x, ob->y, ob->z }, ob->w, ob->h, ob->d,
+                         CLITERAL(Color){ 90, 90, 100, 255 });
                 DrawCube((Vector3){ ob->x, 0.75f, ob->z },
-                         ob->w + 0.05f, 0.25f, ob->d + 0.05f,
-                         CLITERAL(Color){ 240, 240, 240, 255 });
-                // 上層:門框立柱 + 橫板(1.1~2.5)
-                Color frame = CLITERAL(Color){ 240, 200, 40, 255 };
-                DrawCube((Vector3){ ob->x - ob->w * 0.5f, 1.8f, ob->z },
-                         0.15f, 1.4f, 0.15f, frame);
-                DrawCube((Vector3){ ob->x + ob->w * 0.5f, 1.8f, ob->z },
-                         0.15f, 1.4f, 0.15f, frame);
-                DrawCube((Vector3){ ob->x, 2.25f, ob->z }, ob->w, 0.5f, ob->d,
-                         CLITERAL(Color){ 240, 200, 40, 255 });
-                // 上層紅白警示條
-                DrawCube((Vector3){ ob->x, 2.25f, ob->z },
-                         ob->w + 0.05f, 0.18f, ob->d + 0.05f,
+                         ob->w + 0.05f, 0.3f, ob->d + 0.05f,
                          CLITERAL(Color){ 220, 60, 60, 255 });
+                DrawCube((Vector3){ ob->x, 1.15f, ob->z },
+                         ob->w + 0.05f, 0.3f, ob->d + 0.05f,
+                         CLITERAL(Color){ 240, 240, 240, 255 });
+                DrawCube((Vector3){ ob->x, ob->y + ob->h * 0.5f - 0.1f, ob->z },
+                         ob->w + 0.05f, 0.2f, ob->d + 0.05f,
+                         CLITERAL(Color){ 240, 200, 40, 255 });
                 break;
             }
             case OBS_RAMP: {
@@ -368,4 +472,40 @@ float ObstaclesGetSupportY(const Obstacles *o, float x, float z, float playerY, 
 
     if (onRampOrRoof) *onRampOrRoof = onSomething;
     return support;
+}
+
+// ===== 金幣配合查詢 =====
+
+int ObstaclesQueryNearby(const Obstacles *o, float z, float rangeZ,
+                         ObstacleInfo *out, int maxOut) {
+    int count = 0;
+    for (int i = 0; i < 48 && count < maxOut; i++) {
+        const Obstacle *ob = &o->pool[i];
+        if (!ob->active) continue;
+        // z 在 [z - rangeZ, z + rangeZ] 範圍內
+        if (ob->z < z - rangeZ || ob->z > z + rangeZ) continue;
+        out[count].type = ob->type;
+        out[count].x = ob->x;
+        out[count].z = ob->z;
+        out[count].w = ob->w;
+        out[count].d = ob->d;
+        out[count].lane = ob->lane;
+        out[count].moving = ob->moving;
+        count++;
+    }
+    return count;
+}
+
+bool ObstaclesLaneBlocked(const Obstacles *o, float z, float rangeZ, int lane) {
+    float lx = LaneX(lane);
+    for (int i = 0; i < 48; i++) {
+        const Obstacle *ob = &o->pool[i];
+        if (!ob->active) continue;
+        if (ob->type == OBS_RAMP) continue;  // 斜坡不算阻擋
+        // 檢查 z 範圍
+        if (ob->z < z - rangeZ || ob->z > z + rangeZ) continue;
+        // 檢查跑道(x 重疊)
+        if (fabsf(ob->x - lx) < (ob->w + LANE_WIDTH) * 0.5f) return true;
+    }
+    return false;
 }

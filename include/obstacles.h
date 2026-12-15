@@ -56,4 +56,22 @@ int ObstaclesGetMovingColliders(const Obstacles *o, Rectangle3D *array, int maxC
 // 回傳:支撐高度; 同時輸出是否站在斜坡/車頂上(onRampOrRoof)
 float ObstaclesGetSupportY(const Obstacles *o, float x, float z, float playerY, bool *onRampOrRoof);
 
+// --- 金幣配合障礙物:查詢指定 z 附近的障礙物資訊 ---
+// 障礙物摘要(供金幣生成參考)
+typedef struct ObstacleInfo {
+    ObstacleType type;
+    float x, z;       // 中心位置
+    float w, d;       // 尺寸
+    int lane;
+    bool moving;
+} ObstacleInfo;
+
+// 查詢 z 附近 rangeZ 範圍內的障礙物(最多 maxOut 個)
+// 回傳:實際找到數量
+int ObstaclesQueryNearby(const Obstacles *o, float z, float rangeZ,
+                         ObstacleInfo *out, int maxOut);
+
+// 查詢指定 z 附近、指定跑道是否有阻擋(回傳 true = 該跑道被擋)
+bool ObstaclesLaneBlocked(const Obstacles *o, float z, float rangeZ, int lane);
+
 #endif // OBSTACLES_H

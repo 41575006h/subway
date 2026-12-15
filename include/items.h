@@ -4,6 +4,7 @@
 #define ITEMS_H
 
 #include "config.h"
+#include "obstacles.h"
 
 // 道具類型
 typedef enum {
@@ -40,7 +41,8 @@ typedef struct Items {
 void ItemsInit(Items *it);
 
 // 更新(生成、回收、旋轉、效果計時)
-void ItemsUpdate(Items *it, float playerZ, float playerX, float dt, float playerSpeed);
+// 傳入障礙物資料,讓金幣配合障礙物生成
+void ItemsUpdate(Items *it, const Obstacles *obs, float playerZ, float playerX, float dt, float playerSpeed);
 
 // 偵測玩家是否-collection,回傳收集到的金幣數與觸发的道具
 // 回傳:收集金幣數(填入 collectedCoins),道具類型(填入 triggeredPower,若無則 NONE)

@@ -21,6 +21,14 @@
 #include "save.h"
 #include "particles.h"
 
+// Windows DPI 感知:讓視窗以螢幕原生像素繪製,避免被系統放大而模糊
+// 注意:不引入完整 windows.h(會與 raylib 的 Rectangle/CloseWindow/DrawText 等符號衝突),
+//       只最小宣告 DPI 所需的兩個 WinAPI 函式
+#ifdef _WIN32
+    __declspec(dllimport) void *__stdcall LoadLibraryA(const char *name);
+    __declspec(dllimport) void *__stdcall GetProcAddress(void *module, const char *name);
+#endif
+
 // ===== 遊戲全域狀態 =====
 static Player     g_player;
 static World      g_world;
@@ -99,13 +107,16 @@ static void UpdateGame(float dt) {
     PlayerUpdate(&g_player, dt, g_player.speed, supportY);
 
     // 世界滾動
-    WorldUpdate(&g_world, g_player.z, g_player.x, dt);
+    WorldUpdate(&g_world, g_player.z, g_player.x, supportY, g_player.y, dt);
+
+    // 飄雪更新
+    WorldUpdateSnow(dt);
 
     // 障礙物更新
     ObstaclesUpdate(&g_obstacles, g_player.z, dt, g_player.speed);
 
-    // 金幣/道具更新
-    ItemsUpdate(&g_items, g_player.z, g_player.x, dt, g_player.speed);
+    // 金幣/道具更新(傳入障礙物,讓金幣配合障礙物生成)
+    ItemsUpdate(&g_items, &g_obstacles, g_player.z, g_player.x, dt, g_player.speed);
 
     // 碰撞:障礙物(滑板可擋一次)
     if (CollisionCheckObstacles(&g_player, &g_obstacles, supportY)) {
@@ -259,17 +270,27 @@ static void DrawGame(void) {
 
     // 3D 場景
     ClearBackground(COL_SKY);
+    WorldDrawSky();   // 冬夜天空漸層 + 月亮 + 星星(2D)
     BeginMode3D(g_world.camera);
         WorldDraw(&g_world, g_player.z);
         ObstaclesDraw(&g_obstacles, g_player.z);
         ItemsDraw(&g_items, g_player.z);
         PlayerDraw(&g_player);
-        // 保安 + 警犬追逐(跟在玩家後方)
+        // 保安 + 警犬追逐(跟在玩家後方,跟隨換跑道)
         if (g_chaseTimer > 0.0f) {
-            WorldDrawChase(g_player.z, g_chaseTimer);
+            WorldDrawChase(g_player.z, g_player.x, g_chaseTimer);
         }
         ParticleDraw(&g_particles);
     EndMode3D();
+
+    // 飄雪(2D 螢幕空間,蓋在 3D 場景上)
+    WorldDrawSnow();
+
+    // 疊加特效:暗角 + 高速速度線
+    float speedRatio = (g_player.speed - BASE_SPEED) / (MAX_SPEED - BASE_SPEED);
+    if (speedRatio < 0.0f) speedRatio = 0.0f;
+    if (speedRatio > 1.0f) speedRatio = 1.0f;
+    WorldDrawOverlay(speedRatio);
 
     // 2D HUD
     UIContext ctx = {
@@ -297,6 +318,19 @@ static void DrawGame(void) {
 // ===== 主迴圈 =====
 int main(void) {
     // --- 系統初始化 ---
+#ifdef _WIN32
+    // 啟用 DPI 感知(必須在建立視窗前呼叫),視窗才能以原生像素清晰繪製
+    {
+        void *hShcore = LoadLibraryA("shcore.dll");
+        if (hShcore) {
+            // SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+            typedef int (*PFN_SetDpiAwarenessContext)(void *context);
+            PFN_SetDpiAwarenessContext pSet =
+                (PFN_SetDpiAwarenessContext)GetProcAddress(hShcore, "SetProcessDpiAwarenessContext");
+            if (pSet) pSet((void *)(intptr_t)-4); // PER_MONITOR_AWARE_V2
+        }
+    }
+#endif
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Subway Runner - 地鐵跑酷");
     SetTargetFPS(TARGET_FPS);
     AudioInit();

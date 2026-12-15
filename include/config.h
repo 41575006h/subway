@@ -8,8 +8,8 @@
 #include <math.h>
 
 // ===== 視窗 =====
-#define SCREEN_WIDTH   1280
-#define SCREEN_HEIGHT  720
+#define SCREEN_WIDTH   1600
+#define SCREEN_HEIGHT  900
 #define TARGET_FPS     60
 
 // ===== 跑道 =====
@@ -21,13 +21,13 @@
 
 // ===== 玩家物理 =====
 #define GRAVITY        38.0f         // 重力加速度
-#define JUMP_SPEED     16.5f         // 跳躍初速度(頂點約 3.6,可飛越車頂 2.8 並站上車頂)
+#define JUMP_SPEED     16.5f         // 跳躍初速度(頂點約 3.58;車頂 4.2 高于此值,一般跳躍無法上火車)
 #define SLIDE_TIME     0.6f          // 滑行持續時間(秒)
 #define LANE_SWITCH_SPEED 12.0f      // 換跑道平滑速度
 
 // ===== 斜坡與車頂 =====
-#define RAMP_HEIGHT    2.8f          // 斜坡高度(=火車車頂高度)
-#define RAMP_DEPTH     5.0f          // 斜坡長度(z 方向)
+#define RAMP_HEIGHT    4.2f          // 斜坡高度(=火車車頂高度;需 > 跳躍頂點 3.58,跳躍無法上火車)
+#define RAMP_DEPTH     6.0f          // 斜坡長度(z 方向;加高後拉長避免太陡)
 #define ROOF_TOLERANCE 0.45f         // 站在車頂上的判定容差
 
 // ===== 噴射背包 =====
